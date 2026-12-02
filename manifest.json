@@ -9,7 +9,8 @@
     "activeTab",
     "scripting",
     "declarativeNetRequest",
-    "notifications"
+    "notifications",
+    "alarms"
   ],
   "optional_host_permissions": [
     "https://*/*",
