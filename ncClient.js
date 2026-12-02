@@ -113,3 +113,33 @@ export async function createPublicShare(filename) {
 
   return shareUrl;
 }
+
+/**
+ * Fetches active Nextcloud notifications via OCS API v2.
+ */
+export async function fetchNotifications() {
+  const auth = await getAuth();
+  if (!auth) return [];
+
+  const authHeader = 'Basic ' + btoa(`${auth.loginName}:${auth.appPassword}`);
+  const endpoint = `${auth.server}/ocs/v2.php/apps/notifications/api/v2/notifications?format=json`;
+
+  const res = await fetch(endpoint, {
+    method: 'GET',
+    headers: {
+      Authorization: authHeader,
+      'OCS-APIRequest': 'true',
+      Accept: 'application/json'
+    }
+  });
+
+  if (!res.ok) {
+    throw new Error(`Notifications fetch failed: ${res.status}`);
+  }
+
+  const json = await res.json();
+  if (!Array.isArray(json?.ocs?.data)) {
+    throw new Error('Invalid notifications response from Nextcloud.');
+  }
+  return json.ocs.data;
+}
