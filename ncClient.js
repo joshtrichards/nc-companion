@@ -76,3 +76,40 @@ export async function uploadToNextcloud(filename, bytes, mimeType) {
     throw new Error(`WebDAV upload failed: ${putRes.status}`);
   }
 }
+
+/**
+ * Creates a public link share for a file inside /Web Captures and returns the URL.
+ */
+export async function createPublicShare(filename) {
+  const auth = await getAuth();
+  if (!auth) throw new Error('Not authenticated with Nextcloud.');
+
+  const authHeader = 'Basic ' + btoa(`${auth.loginName}:${auth.appPassword}`);
+  const shareEndpoint = `${auth.server}/ocs/v2.php/apps/files_sharing/api/v1/shares?format=json`;
+
+  const body = new URLSearchParams({
+    path: `/Web Captures/${filename}`,
+    shareType: '3',   // 3 = Public link
+    permissions: '1'  // 1 = Read-only
+  });
+
+  const res = await fetch(shareEndpoint, {
+    method: 'POST',
+    headers: {
+      Authorization: authHeader,
+      'OCS-APIRequest': 'true',
+      'Content-Type': 'application/x-www-form-urlencoded'
+    },
+    body
+  });
+
+  if (!res.ok) {
+    throw new Error(`Share creation failed: ${res.status}`);
+  }
+
+  const json = await res.json();
+  const shareUrl = json?.ocs?.data?.url;
+  if (!shareUrl) throw new Error('Share URL missing from Nextcloud response.');
+
+  return shareUrl;
+}
