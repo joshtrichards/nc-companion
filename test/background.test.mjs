@@ -11,6 +11,7 @@ async function setup() {
     auth: { server: 'https://cloud.example', loginName: 'alice' },
     notifications: [],
     storage: {},
+    session: {},
     created: [],
     opened: [],
     cleared: [],
@@ -20,6 +21,7 @@ async function setup() {
   globalThis.__notificationTestClient = {
     getAuth: async () => state.auth,
     fetchNotifications: async () => state.notifications,
+    refreshCorsBypassRule: async () => { state.refreshed = true; },
     uploadToNextcloud: async (...args) => {
       if (state.uploadError) throw new Error('upload failed');
       state.uploads.push(args);
@@ -29,6 +31,7 @@ async function setup() {
     runtime: {
       onInstalled: event('installed'),
       onStartup: event('startup'),
+      getURL: (path) => `chrome-extension://test/${path}`,
       openOptionsPage: () => { state.optionsOpened = true; }
     },
     contextMenus: {
@@ -50,6 +53,10 @@ async function setup() {
           return result;
         },
         set: async (values) => { Object.assign(state.storage, structuredClone(values)); }
+      },
+      session: {
+        set: async (values) => { Object.assign(state.session, structuredClone(values)); },
+        remove: async (key) => { delete state.session[key]; }
       }
     },
     notifications: {
@@ -64,6 +71,7 @@ async function setup() {
     scripting: {
       executeScript: async (options) => {
         state.script = options;
+        if (state.scriptError) throw new Error('frame access denied');
         return [{ result: state.assetResult }];
       }
     },
@@ -72,10 +80,12 @@ async function setup() {
 
   const stub = `export const getAuth = (...args) => globalThis.__notificationTestClient.getAuth(...args);
 export const fetchNotifications = (...args) => globalThis.__notificationTestClient.fetchNotifications(...args);
+export const refreshCorsBypassRule = (...args) => globalThis.__notificationTestClient.refreshCorsBypassRule(...args);
 export const uploadToNextcloud = (...args) => globalThis.__notificationTestClient.uploadToNextcloud(...args);`;
   const stubUrl = `data:text/javascript;base64,${Buffer.from(stub).toString('base64')}`;
   const source = (await readFile(new URL('../background.js', import.meta.url), 'utf8'))
-    .replace("'./ncClient.js'", `'${stubUrl}'`);
+    .replace("'./ncClient.js'", `'${stubUrl}'`)
+    .replace("'./assetUtils.js'", `'${new URL('../assetUtils.js', import.meta.url).href}'`);
   await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}#${moduleId++}`);
   return { listeners, state };
 }
@@ -86,6 +96,7 @@ test('installs and restores the alarm without polling when disconnected', async 
   await listeners.installed();
   await listeners.startup();
   assert.equal(state.menu.id, 'save-to-nextcloud');
+  assert.equal(state.refreshed, true);
   assert.deepEqual(state.alarms, [{ name: 'poll-nc-notifications', periodInMinutes: 2 }]);
   assert.deepEqual(state.created, []);
 });
@@ -148,16 +159,19 @@ test('saves selected text as a Markdown clip', async () => {
 
 test('saves a fetched asset and reports fetch or upload errors', async () => {
   const { listeners, state } = await setup();
-  const info = { menuItemId: 'save-to-nextcloud', srcUrl: 'https://example.com/image.png' };
+  const info = { menuItemId: 'save-to-nextcloud', srcUrl: 'https://example.com/image.png', frameId: 7 };
   state.assetResult = { bytes: [1, 2, 3], mimeType: 'image/png' };
   await listeners.menuClicked(info, { id: 5 });
   assert.equal(state.script.target.tabId, 5);
+  assert.deepEqual(state.script.target.frameIds, [7]);
   assert.deepEqual(state.script.args, [info.srcUrl]);
   assert.match(state.uploads[0][0], /^capture-.*\.png$/);
   assert.deepEqual(state.uploads[0][1], new Uint8Array([1, 2, 3]));
   state.assetResult = { error: 'HTTP 403' };
   await listeners.menuClicked(info, { id: 5 });
-  assert.equal(state.created.at(-1).id.message, 'HTTP 403');
+  assert.match(state.opened.at(-1).url, /^chrome-extension:\/\/test\/asset\.html\?id=/);
+  assert.equal(Object.values(state.session)[0].url, info.srcUrl);
+  assert.equal(Object.values(state.session)[0].frameId, 7);
   state.assetResult = { bytes: [1], mimeType: 'image/png' };
   state.uploadError = true;
   await listeners.menuClicked(info, { id: 5 });
@@ -170,6 +184,19 @@ test('opens setup instead of uploading when disconnected', async () => {
   await listeners.menuClicked({ menuItemId: 'save-to-nextcloud', selectionText: 'text' }, { id: 5 });
   assert.equal(state.optionsOpened, true);
   assert.deepEqual(state.uploads, []);
+});
+
+test('offers frame access when blob injection is denied', async () => {
+  const { listeners, state } = await setup();
+  state.scriptError = true;
+  await listeners.menuClicked({
+    menuItemId: 'save-to-nextcloud', srcUrl: 'blob:https://frame.example/123',
+    frameUrl: 'https://frame.example/embed', frameId: 7
+  }, { id: 5 });
+  assert.match(state.opened.at(-1).url, /^chrome-extension:\/\/test\/asset\.html\?id=/);
+  assert.deepEqual(Object.values(state.session)[0], {
+    url: 'blob:https://frame.example/123', frameUrl: 'https://frame.example/embed', frameId: 7, tabId: 5
+  });
 });
 
 test('injected fetcher reads asset bytes and reports HTTP failures', async () => {

@@ -1,16 +1,23 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { getAuth, saveAuth, uploadToNextcloud, createPublicShare, fetchNotifications } from '../ncClient.js';
+import { getAuth, saveAuth, refreshCorsBypassRule, uploadToNextcloud, createPublicShare, fetchNotifications } from '../ncClient.js';
 
 function setup(auth = { server: 'https://cloud.example', loginName: 'alice', appPassword: 'secret' }) {
   const state = { auth, requests: [], responses: [], rules: [] };
   globalThis.chrome = {
+    runtime: { getURL: (path) => `chrome-extension://abcdefghijklmnop${path}` },
     storage: { local: {
       get: async () => ({ ncAuth: state.auth }),
-      set: async ({ ncAuth }) => { state.auth = ncAuth; }
+      set: async ({ ncAuth }) => {
+        if (state.storageError) throw new Error('storage failed');
+        state.auth = ncAuth;
+      }
     } },
     declarativeNetRequest: {
-      updateDynamicRules: async (rules) => { state.rules.push(rules); }
+      updateDynamicRules: async (rules) => {
+        state.rules.push(rules);
+        if (state.ruleError) throw new Error('rule failed');
+      }
     }
   };
   globalThis.fetch = async (url, options) => {
@@ -26,37 +33,92 @@ function response(status, data) {
   return { status, ok: status >= 200 && status < 300, json: async () => data };
 }
 
+function userResponse(id = 'alice') {
+  return response(200, { ocs: { data: { id } } });
+}
+
 test('stores authentication and installs the server rule', async () => {
   const state = setup(null);
   assert.equal(await getAuth(), null);
   const auth = { server: 'https://cloud.example', loginName: 'alice', appPassword: 'secret' };
   await saveAuth(auth);
   assert.deepEqual(await getAuth(), auth);
-  assert.deepEqual(state.rules[0].addRules[0].condition.requestDomains, ['cloud.example']);
+  assert.deepEqual(state.rules[0].addRules[0].condition, {
+    initiatorDomains: ['abcdefghijklmnop'],
+    urlFilter: '|https://cloud.example/',
+    resourceTypes: ['xmlhttprequest']
+  });
+});
+
+test('does not replace stored credentials if rule registration fails', async () => {
+  const state = setup();
+  state.ruleError = true;
+  await assert.rejects(saveAuth({ server: 'https://other.example', loginName: 'bob', appPassword: 'new' }), /rule failed/);
+  assert.equal(state.auth.loginName, 'alice');
+});
+
+test('rejects incomplete credentials before changing the network rule', async () => {
+  const state = setup();
+  await assert.rejects(saveAuth({ server: 'https://other.example', loginName: 'bob' }), /Invalid Nextcloud authentication data/);
+  assert.equal(state.auth.loginName, 'alice');
+  assert.deepEqual(state.rules, []);
+});
+
+test('restores the previous rule if saving credentials fails', async () => {
+  const state = setup();
+  state.storageError = true;
+  await assert.rejects(saveAuth({ server: 'https://other.example', loginName: 'bob', appPassword: 'new' }), /storage failed/);
+  assert.equal(state.auth.loginName, 'alice');
+  assert.equal(state.rules[1].addRules[0].condition.urlFilter, '|https://cloud.example/');
+});
+
+test('replaces old broad rules and rejects stored insecure servers', async () => {
+  const state = setup({ server: 'http://cloud.example', loginName: 'alice', appPassword: 'secret' });
+  await assert.rejects(getAuth(), /requires HTTPS/);
+  await assert.rejects(refreshCorsBypassRule(), /requires HTTPS/);
+  assert.deepEqual(state.rules, [{ removeRuleIds: [1] }]);
+  state.auth = null;
+  await refreshCorsBypassRule();
+  assert.deepEqual(state.rules.at(-1), { removeRuleIds: [1] });
+  state.auth = { server: 'http://127.0.0.1:8080', loginName: 'alice', appPassword: 'secret' };
+  await refreshCorsBypassRule();
+  assert.equal(state.rules.at(-1).addRules[0].condition.urlFilter, '|http://127.0.0.1:8080/');
 });
 
 for (const status of [201, 405]) {
   test(`uploads to WebDAV when folder creation returns ${status}`, async () => {
     const state = setup();
-    state.responses.push(response(status), response(201));
+    state.responses.push(userResponse('actual-id'), response(status), response(201));
     const bytes = new Uint8Array([0, 1, 255]);
     await uploadToNextcloud('a file.txt', bytes, 'text/plain');
-    assert.equal(state.requests[0].options.method, 'MKCOL');
-    assert.equal(state.requests[1].url, 'https://cloud.example/remote.php/dav/files/alice/Web%20Captures/a%20file.txt');
-    assert.equal(state.requests[1].options.method, 'PUT');
-    assert.equal(state.requests[1].options.headers.Authorization, 'Basic YWxpY2U6c2VjcmV0');
-    assert.equal(state.requests[1].options.headers['Content-Type'], 'text/plain');
-    assert.deepEqual(state.requests[1].options.body, bytes);
+    assert.match(state.requests[0].url, /\/ocs\/v2.php\/cloud\/user/);
+    assert.equal(state.requests[1].options.method, 'MKCOL');
+    assert.equal(state.requests[2].url, 'https://cloud.example/remote.php/dav/files/actual-id/Web%20Captures/a%20file.txt');
+    assert.equal(state.requests[2].options.method, 'PUT');
+    assert.equal(state.requests[2].options.headers.Authorization, 'Basic YWxpY2U6c2VjcmV0');
+    assert.equal(state.requests[2].options.headers['Content-Type'], 'text/plain');
+    assert.equal(state.requests[2].options.headers['If-None-Match'], '*');
+    assert.equal(state.requests[2].options.credentials, 'omit');
+    assert.deepEqual(state.requests[2].options.body, bytes);
   });
 }
 
 test('reports WebDAV folder and upload failures', async () => {
   const state = setup();
-  state.responses.push(response(403));
+  state.responses.push(userResponse(), response(403));
   await assert.rejects(uploadToNextcloud('a.txt', new Uint8Array()), /Failed to create folder: 403/);
-  assert.equal(state.requests.length, 1);
-  state.responses.push(response(405), response(507));
+  assert.equal(state.requests.length, 2);
+  state.responses.push(userResponse(), response(405), response(507));
   await assert.rejects(uploadToNextcloud('a.txt', new Uint8Array()), /WebDAV upload failed: 507/);
+});
+
+test('reports user lookup failures and prevents overwriting an existing file', async () => {
+  const state = setup();
+  state.responses.push(response(403), response(200, { ocs: { data: {} } }));
+  await assert.rejects(uploadToNextcloud('a.txt', new Uint8Array()), /Failed to resolve Nextcloud user: 403/);
+  await assert.rejects(uploadToNextcloud('a.txt', new Uint8Array()), /user ID missing/i);
+  state.responses.push(userResponse(), response(405), response(412));
+  await assert.rejects(uploadToNextcloud('a.txt', new Uint8Array()), /WebDAV upload failed: 412/);
 });
 
 test('requires authentication before upload or sharing', async () => {
@@ -101,14 +163,14 @@ test('fetches notifications and reports invalid responses', async () => {
   assert.deepEqual(await fetchNotifications(), []);
 });
 
-test('uploads with a non-ASCII login name', { todo: 'Basic auth currently uses btoa on Unicode' }, async () => {
+test('uploads with a non-ASCII login name', async () => {
   const state = setup({ server: 'https://cloud.example', loginName: '用户', appPassword: 'secret' });
-  state.responses.push(response(405), response(201));
+  state.responses.push(userResponse('alice'), response(405), response(201));
   await uploadToNextcloud('a.txt', new Uint8Array());
-  assert.equal(state.requests[1].options.headers.Authorization, `Basic ${Buffer.from('用户:secret').toString('base64')}`);
+  assert.equal(state.requests[2].options.headers.Authorization, `Basic ${Buffer.from('用户:secret').toString('base64')}`);
 });
 
-test('creates a share with a non-ASCII login name', { todo: 'Basic auth currently uses btoa on Unicode' }, async () => {
+test('creates a share with a non-ASCII login name', async () => {
   const state = setup({ server: 'https://cloud.example', loginName: '用户', appPassword: 'secret' });
   state.responses.push(response(200, { ocs: { data: { url: 'https://cloud.example/s/abc' } } }));
   assert.equal(await createPublicShare('a.txt'), 'https://cloud.example/s/abc');

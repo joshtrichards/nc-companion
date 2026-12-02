@@ -19,6 +19,9 @@ getAuth().then((auth) => {
     statusEl.innerHTML = 'Not connected. <a href="#" id="loginNow">Sign in to Nextcloud</a>';
     document.getElementById('loginNow').addEventListener('click', () => chrome.runtime.openOptionsPage());
   }
+}).catch((err) => {
+  dropzone.style.display = 'none';
+  statusEl.textContent = `Error loading connection: ${err.message}`;
 });
 
 dropzone.addEventListener('click', () => fileInput.click());
@@ -44,9 +47,8 @@ async function handleFile(file) {
     shareBox.style.display = 'none';
     statusEl.textContent = `Uploading ${file.name}...`;
 
-    // Prefix with short timestamp to prevent overwriting existing files
     const prefix = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
-    const safeName = `${prefix}_${file.name}`;
+    const safeName = `${prefix}_${crypto.randomUUID()}_${file.name}`;
     const bytes = new Uint8Array(await file.arrayBuffer());
 
     await uploadToNextcloud(safeName, bytes, file.type);
@@ -54,11 +56,15 @@ async function handleFile(file) {
     statusEl.textContent = 'Generating public share link...';
     const url = await createPublicShare(safeName);
 
-    await navigator.clipboard.writeText(url);
-    statusEl.textContent = 'Uploaded & share link copied to clipboard!';
     shareUrlInput.value = url;
     shareBox.style.display = 'block';
     shareUrlInput.select();
+    try {
+      await navigator.clipboard.writeText(url);
+      statusEl.textContent = 'Uploaded & share link copied to clipboard!';
+    } catch (err) {
+      statusEl.textContent = `Uploaded, but could not copy the share link: ${err.message}`;
+    }
   } catch (err) {
     statusEl.textContent = `Error: ${err.message}`;
   }

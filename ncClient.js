@@ -7,12 +7,75 @@
 
 export async function getAuth() {
   const { ncAuth } = await chrome.storage.local.get('ncAuth');
-  return ncAuth || null;
+  return ncAuth ? normalizeAuth(ncAuth) : null;
+}
+
+function normalizeAuth(auth) {
+  if (typeof auth?.server !== 'string' || typeof auth.loginName !== 'string' || !auth.loginName ||
+      typeof auth.appPassword !== 'string' || !auth.appPassword) {
+    throw new Error('Invalid Nextcloud authentication data.');
+  }
+  return { ...auth, server: normalizeServerUrl(auth.server) };
+}
+
+export function normalizeServerUrl(server) {
+  const url = new URL(server);
+  const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && loopback)) {
+    throw new Error('Nextcloud requires HTTPS, except on localhost.');
+  }
+  if (url.username || url.password || url.search || url.hash) {
+    throw new Error('The server URL must not contain credentials, a query, or a fragment.');
+  }
+  return url.href.replace(/\/+$/, '');
+}
+
+function authorization(auth) {
+  const bytes = new TextEncoder().encode(`${auth.loginName}:${auth.appPassword}`);
+  return 'Basic ' + btoa(Array.from(bytes, (byte) => String.fromCharCode(byte)).join(''));
 }
 
 export async function saveAuth(auth) {
-  await chrome.storage.local.set({ ncAuth: auth });
-  await registerCorsBypassRule(auth.server);
+  const { ncAuth: previous } = await chrome.storage.local.get('ncAuth');
+  let previousServer;
+  if (previous) {
+    try {
+      previousServer = normalizeServerUrl(previous.server);
+    } catch (err) {
+      console.warn('Previous Nextcloud server URL is invalid:', err);
+    }
+  }
+  const normalized = normalizeAuth(auth);
+  await registerCorsBypassRule(normalized.server);
+  try {
+    await chrome.storage.local.set({ ncAuth: normalized });
+  } catch (err) {
+    try {
+      if (previousServer) await registerCorsBypassRule(previousServer);
+      else await chrome.declarativeNetRequest.updateDynamicRules({ removeRuleIds: [1] });
+    } catch (rollbackError) {
+      throw new AggregateError([err, rollbackError], 'Failed to save authentication and restore the previous network rule.');
+    }
+    throw err;
+  }
+}
+
+export async function refreshCorsBypassRule() {
+  const { ncAuth } = await chrome.storage.local.get('ncAuth');
+  if (!ncAuth) {
+    await chrome.declarativeNetRequest.updateDynamicRules({ removeRuleIds: [1] });
+    return;
+  }
+  try {
+    await registerCorsBypassRule(ncAuth.server);
+  } catch (err) {
+    try {
+      await chrome.declarativeNetRequest.updateDynamicRules({ removeRuleIds: [1] });
+    } catch (cleanupError) {
+      throw new AggregateError([err, cleanupError], 'Failed to replace or remove the previous network rule.');
+    }
+    throw err;
+  }
 }
 
 /**
@@ -20,7 +83,8 @@ export async function saveAuth(auth) {
  * reverse proxies (Nginx/Apache/Caddy) don't reject chrome-extension:// origins.
  */
 export async function registerCorsBypassRule(serverUrl) {
-  const domain = new URL(serverUrl).hostname;
+  const server = new URL(normalizeServerUrl(serverUrl));
+  const extensionHost = new URL(chrome.runtime.getURL('/')).hostname;
   await chrome.declarativeNetRequest.updateDynamicRules({
     removeRuleIds: [1],
     addRules: [
@@ -32,7 +96,8 @@ export async function registerCorsBypassRule(serverUrl) {
           requestHeaders: [{ header: 'Origin', operation: 'remove' }]
         },
         condition: {
-          requestDomains: [domain],
+          initiatorDomains: [extensionHost],
+          urlFilter: `|${server.origin}/`,
           resourceTypes: ['xmlhttprequest']
         }
       }
@@ -47,15 +112,24 @@ export async function uploadToNextcloud(filename, bytes, mimeType) {
   const auth = await getAuth();
   if (!auth) throw new Error('Not authenticated with Nextcloud.');
 
-  const authHeader = 'Basic ' + btoa(`${auth.loginName}:${auth.appPassword}`);
-  const baseDav = `${auth.server}/remote.php/dav/files/${encodeURIComponent(auth.loginName)}`;
+  const authHeader = authorization(auth);
+  const userRes = await fetch(`${auth.server}/ocs/v2.php/cloud/user?format=json`, {
+    headers: { Authorization: authHeader, 'OCS-APIRequest': 'true', Accept: 'application/json' },
+    credentials: 'omit'
+  });
+  if (!userRes.ok) throw new Error(`Failed to resolve Nextcloud user: ${userRes.status}`);
+  const userId = (await userRes.json())?.ocs?.data?.id;
+  if (typeof userId !== 'string' || !userId) throw new Error('Nextcloud user ID missing from response.');
+
+  const baseDav = `${auth.server}/remote.php/dav/files/${encodeURIComponent(userId)}`;
   const folderUrl = `${baseDav}/Web%20Captures`;
   const targetUrl = `${folderUrl}/${encodeURIComponent(filename)}`;
 
   // Create target directory (201 = created, 405 = already exists)
   const mkcolRes = await fetch(folderUrl, {
     method: 'MKCOL',
-    headers: { Authorization: authHeader, 'OCS-APIRequest': 'true' }
+    headers: { Authorization: authHeader, 'OCS-APIRequest': 'true' },
+    credentials: 'omit'
   });
   if (!mkcolRes.ok && mkcolRes.status !== 405) {
     throw new Error(`Failed to create folder: ${mkcolRes.status}`);
@@ -67,9 +141,11 @@ export async function uploadToNextcloud(filename, bytes, mimeType) {
     headers: {
       Authorization: authHeader,
       'Content-Type': mimeType || 'application/octet-stream',
-      'OCS-APIRequest': 'true'
+      'OCS-APIRequest': 'true',
+      'If-None-Match': '*'
     },
-    body: bytes
+    body: bytes,
+    credentials: 'omit'
   });
 
   if (!putRes.ok) {
@@ -84,7 +160,7 @@ export async function createPublicShare(filename) {
   const auth = await getAuth();
   if (!auth) throw new Error('Not authenticated with Nextcloud.');
 
-  const authHeader = 'Basic ' + btoa(`${auth.loginName}:${auth.appPassword}`);
+  const authHeader = authorization(auth);
   const shareEndpoint = `${auth.server}/ocs/v2.php/apps/files_sharing/api/v1/shares?format=json`;
 
   const body = new URLSearchParams({
@@ -100,7 +176,8 @@ export async function createPublicShare(filename) {
       'OCS-APIRequest': 'true',
       'Content-Type': 'application/x-www-form-urlencoded'
     },
-    body
+    body,
+    credentials: 'omit'
   });
 
   if (!res.ok) {
@@ -121,7 +198,7 @@ export async function fetchNotifications() {
   const auth = await getAuth();
   if (!auth) return [];
 
-  const authHeader = 'Basic ' + btoa(`${auth.loginName}:${auth.appPassword}`);
+  const authHeader = authorization(auth);
   const endpoint = `${auth.server}/ocs/v2.php/apps/notifications/api/v2/notifications?format=json`;
 
   const res = await fetch(endpoint, {
@@ -130,7 +207,8 @@ export async function fetchNotifications() {
       Authorization: authHeader,
       'OCS-APIRequest': 'true',
       Accept: 'application/json'
-    }
+    },
+    credentials: 'omit'
   });
 
   if (!res.ok) {

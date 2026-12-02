@@ -1,4 +1,5 @@
-import { getAuth, uploadToNextcloud, fetchNotifications } from './ncClient.js';
+import { getAuth, uploadToNextcloud, fetchNotifications, refreshCorsBypassRule } from './ncClient.js';
+import { fetchInPageContext, captureFilename, assetPermissionOrigin } from './assetUtils.js';
 
 const ICON_DATA_URI = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
 const NOTIFICATION_ALARM = 'poll-nc-notifications';
@@ -22,7 +23,10 @@ function startNotificationPolling() {
       if (!alarm) return chrome.alarms.create(NOTIFICATION_ALARM, { periodInMinutes: 2 });
     })
     .catch((err) => console.error('Failed to schedule notification polling:', err));
-  return Promise.all([schedule, pollNotifications()]);
+  const poll = refreshCorsBypassRule()
+    .then(pollNotifications)
+    .catch((err) => console.error('Failed to refresh the Nextcloud network rule:', err));
+  return Promise.all([schedule, poll]);
 }
 
 chrome.alarms.onAlarm.addListener((alarm) => {
@@ -109,81 +113,72 @@ chrome.notifications.onClosed.addListener(async (notificationId) => {
 chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   if (info.menuItemId !== 'save-to-nextcloud') return;
 
-  const auth = await getAuth();
-  if (!auth) {
-    chrome.runtime.openOptionsPage();
-    return;
-  }
-
   try {
+    const auth = await getAuth();
+    if (!auth) {
+      await chrome.runtime.openOptionsPage();
+      return;
+    }
+
     const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
 
     // Case 1: Highlighted text -> save as Markdown note
     if (info.selectionText) {
       const content = `# Web Clip (${info.pageUrl})\n\n${info.selectionText}`;
       const bytes = new TextEncoder().encode(content);
-      const filename = `clip-${timestamp}.md`;
+      const filename = `clip-${timestamp}-${crypto.randomUUID()}.md`;
       await uploadToNextcloud(filename, bytes, 'text/markdown');
       notify('Saved to Nextcloud', `Saved text clip as ${filename}`);
       return;
     }
 
-    // Case 2: Image or Link -> fetch inside active tab context (preserves cookies & blob: URLs)
     const targetUrl = info.srcUrl || info.linkUrl;
-    if (targetUrl && tab?.id) {
-      const [{ result }] = await chrome.scripting.executeScript({
-        target: { tabId: tab.id },
+    if (!targetUrl || tab?.id == null) throw new Error('No asset or browser tab was available.');
+
+    let result;
+    try {
+      [{ result }] = await chrome.scripting.executeScript({
+        target: { tabId: tab.id, frameIds: [info.frameId ?? 0] },
         func: fetchInPageContext,
         args: [targetUrl]
       });
-
       if (!result || result.error) {
         throw new Error(result?.error || 'Failed to fetch asset in page');
       }
-
-      const bytes = new Uint8Array(result.bytes);
-      const ext = guessExtension(targetUrl, result.mimeType);
-      const filename = `capture-${timestamp}${ext}`;
-
-      await uploadToNextcloud(filename, bytes, result.mimeType);
-      notify('Saved to Nextcloud', `Uploaded ${filename}`);
+    } catch (err) {
+      const task = { url: targetUrl, tabId: tab.id, frameId: info.frameId ?? 0, frameUrl: info.frameUrl || info.pageUrl };
+      try {
+        assetPermissionOrigin(task);
+      } catch (permissionError) {
+        throw new Error(`Could not fetch the asset: ${err.message} (${permissionError.message})`);
+      }
+      const id = crypto.randomUUID();
+      const key = `pending-asset-${id}`;
+      await chrome.storage.session.set({ [key]: task });
+      try {
+        await chrome.tabs.create({ url: chrome.runtime.getURL(`asset.html?id=${id}`) });
+      } catch (openError) {
+        try {
+          await chrome.storage.session.remove(key);
+        } catch (cleanupError) {
+          throw new AggregateError([openError, cleanupError], 'Could not open the asset retry page or clear its request.');
+        }
+        throw openError;
+      }
+      return;
     }
+
+    const bytes = new Uint8Array(result.bytes);
+    const filename = captureFilename(targetUrl, result.mimeType);
+    await uploadToNextcloud(filename, bytes, result.mimeType);
+    notify('Saved to Nextcloud', `Uploaded ${filename}`);
   } catch (err) {
     notify('Nextcloud Upload Failed', err.message);
   }
 });
 
-/**
- * Executed inside the active webpage tab so session cookies, Referer headers,
- * and blob: URLs resolve natively.
- */
-async function fetchInPageContext(url) {
-  try {
-    const res = await fetch(url, { credentials: 'include' });
-    if (!res.ok) return { error: `HTTP ${res.status}` };
-    const mimeType = res.headers.get('content-type') || 'application/octet-stream';
-    const buffer = await res.arrayBuffer();
-    return {
-      bytes: Array.from(new Uint8Array(buffer)),
-      mimeType
-    };
-  } catch (e) {
-    return { error: e.message };
-  }
-}
-
-function guessExtension(url, mimeType) {
-  const cleanPath = url.split('?')[0].split('#')[0];
-  const match = cleanPath.match(/\.[a-zA-Z0-9]{2,5}$/);
-  if (match) return match[0];
-  if (mimeType.includes('png')) return '.png';
-  if (mimeType.includes('jpeg') || mimeType.includes('jpg')) return '.jpg';
-  if (mimeType.includes('webp')) return '.webp';
-  if (mimeType.includes('pdf')) return '.pdf';
-  return '.bin';
-}
-
 function notify(title, message) {
   // 1x1 transparent PNG data URI so notifications work without external icon files
-  chrome.notifications.create({ type: 'basic', iconUrl: ICON_DATA_URI, title, message });
+  chrome.notifications.create({ type: 'basic', iconUrl: ICON_DATA_URI, title, message })
+    .catch((err) => console.error('Failed to display notification:', err));
 }

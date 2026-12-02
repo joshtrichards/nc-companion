@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Nextcloud Companion (Prototype)",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Save web assets and quick-share files directly via Nextcloud.",
   "permissions": [
     "storage",
@@ -10,6 +10,7 @@
     "scripting",
     "declarativeNetRequest",
     "notifications",
+    "clipboardWrite",
     "alarms"
   ],
   "optional_host_permissions": [

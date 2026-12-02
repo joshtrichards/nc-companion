@@ -51,7 +51,7 @@ test('uploads a file, creates a share and displays the copied URL', async () => 
   const { elements, state } = await setup();
   chooseFile(elements);
   await waitFor(() => elements.shareBox.style.display === 'block');
-  assert.match(state.uploaded[0][0], /^\d{4}-\d\d-\d\d-\d\d-\d\d-\d\d_example\.txt$/);
+  assert.match(state.uploaded[0][0], /^\d{4}-\d\d-\d\d-\d\d-\d\d-\d\d_[0-9a-f-]{36}_example\.txt$/);
   assert.deepEqual(state.uploaded[0][1], new Uint8Array([1, 2, 3]));
   assert.equal(state.uploaded[0][2], 'text/plain');
   assert.equal(state.shared[0], state.uploaded[0][0]);
@@ -83,11 +83,20 @@ for (const [failure, message] of [['uploadError', 'upload failed'], ['shareError
   });
 }
 
-test('still shows the share link when clipboard access fails', { todo: 'The link is hidden when copying fails' }, async () => {
+test('still shows the share link when clipboard access fails', async () => {
   const { elements, state } = await setup();
   state.clipboardError = true;
   chooseFile(elements);
   await waitFor(() => elements.status.textContent.includes('clipboard denied'));
   assert.equal(elements.shareUrl.value, 'https://cloud.example/s/abc');
   assert.equal(elements.shareBox.style.display, 'block');
+});
+
+test('uses distinct names when sharing the same file twice in one second', async () => {
+  const { elements, state } = await setup();
+  chooseFile(elements);
+  await waitFor(() => state.copied.length === 1);
+  chooseFile(elements);
+  await waitFor(() => state.copied.length === 2);
+  assert.notEqual(state.uploaded[0][0], state.uploaded[1][0]);
 });

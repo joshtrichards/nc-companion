@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Save asset to Nextcloud</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 520px; margin: 40px auto; padding: 0 16px; }
+    button { padding: 10px; background: #0082c9; color: white; border: 0; border-radius: 4px; cursor: pointer; }
+    button:disabled { opacity: 0.6; cursor: not-allowed; }
+    #status { margin-top: 16px; }
+  </style>
+</head>
+<body>
+  <h2>Save asset to Nextcloud</h2>
+  <p>The asset could not be read from the page. Allow access to <strong id="origin"></strong> to try again.</p>
+  <button id="allowBtn" disabled>Allow access and save</button>
+  <p id="status" role="status"></p>
+  <script type="module" src="asset.js"></script>
+</body>
+</html>
