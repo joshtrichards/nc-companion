@@ -1,0 +1,27 @@
+{
+  "manifest_version": 3,
+  "name": "Nextcloud Companion (Prototype)",
+  "version": "0.1.0",
+  "description": "Save web assets and text directly to Nextcloud via Login Flow v2.",
+  "permissions": [
+    "storage",
+    "contextMenus",
+    "activeTab",
+    "scripting",
+    "declarativeNetRequest",
+    "notifications"
+  ],
+  "optional_host_permissions": [
+    "https://*/*",
+    "http://*/*"
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "scripts": ["background.js"],
+    "type": "module"
+  },
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": true
+  }
+}
