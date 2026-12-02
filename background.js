@@ -1,4 +1,8 @@
-import { getAuth, uploadToNextcloud } from './ncClient.js';
+import { getAuth, uploadToNextcloud, fetchNotifications } from './ncClient.js';
+
+const ICON_DATA_URI = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
+const NOTIFICATION_ALARM = 'poll-nc-notifications';
+let notificationPoll;
 
 chrome.runtime.onInstalled.addListener(() => {
   chrome.contextMenus.create({
@@ -6,6 +10,100 @@ chrome.runtime.onInstalled.addListener(() => {
     title: 'Save to Nextcloud',
     contexts: ['image', 'link', 'selection']
   });
+
+  return startNotificationPolling();
+});
+
+chrome.runtime.onStartup.addListener(startNotificationPolling);
+
+function startNotificationPolling() {
+  const schedule = chrome.alarms.get(NOTIFICATION_ALARM)
+    .then((alarm) => {
+      if (!alarm) return chrome.alarms.create(NOTIFICATION_ALARM, { periodInMinutes: 2 });
+    })
+    .catch((err) => console.error('Failed to schedule notification polling:', err));
+  return Promise.all([schedule, pollNotifications()]);
+}
+
+chrome.alarms.onAlarm.addListener((alarm) => {
+  if (alarm.name === NOTIFICATION_ALARM) return pollNotifications();
+});
+
+function pollNotifications() {
+  if (notificationPoll) return notificationPoll;
+  notificationPoll = checkNewNotifications()
+    .catch((err) => console.error('Failed to poll Nextcloud notifications:', err))
+    .finally(() => { notificationPoll = null; });
+  return notificationPoll;
+}
+
+async function checkNewNotifications() {
+  const auth = await getAuth();
+  if (!auth) return;
+
+  const notifications = await fetchNotifications();
+  const { seenNotifIds = [], notifLinks = {}, notifAccount } = await chrome.storage.local.get([
+    'seenNotifIds',
+    'notifLinks',
+    'notifAccount'
+  ]);
+  const account = JSON.stringify([auth.server, auth.loginName]);
+  const seenSet = new Set(notifAccount === account ? seenNotifIds : []);
+  if (notifAccount !== account) {
+    await chrome.storage.local.set({ seenNotifIds: [], notifAccount: account });
+  }
+  if (notifications.some((item) => !Number.isInteger(item.notification_id))) {
+    throw new Error('Invalid notification ID in Nextcloud response.');
+  }
+  const activeIds = new Set(notifications.map((item) => item.notification_id));
+
+  for (const item of notifications) {
+    if (seenSet.has(item.notification_id)) continue;
+
+    const browserNotifId = `nc-notif-${item.notification_id}`;
+    notifLinks[browserNotifId] = item.link || auth.server;
+    await chrome.storage.local.set({ notifLinks, notifAccount: account });
+    await chrome.notifications.create(browserNotifId, {
+      type: 'basic',
+      iconUrl: ICON_DATA_URI,
+      title: item.subject || 'Nextcloud Notification',
+      message: item.message || item.subject || 'New notification'
+    });
+    seenSet.add(item.notification_id);
+    await chrome.storage.local.set({ seenNotifIds: Array.from(seenSet) });
+  }
+
+  await chrome.storage.local.set({
+    seenNotifIds: Array.from(seenSet).filter((id) => activeIds.has(id)),
+    notifAccount: account
+  });
+}
+
+chrome.notifications.onClicked.addListener(async (notificationId) => {
+  if (!notificationId.startsWith('nc-notif-')) return;
+
+  try {
+    const { notifLinks = {} } = await chrome.storage.local.get('notifLinks');
+    const targetUrl = notifLinks[notificationId];
+    if (targetUrl) {
+      await chrome.tabs.create({ url: targetUrl });
+      await chrome.notifications.clear(notificationId);
+    }
+  } catch (err) {
+    console.error('Failed to open Nextcloud notification:', err);
+  }
+});
+
+chrome.notifications.onClosed.addListener(async (notificationId) => {
+  if (!notificationId.startsWith('nc-notif-')) return;
+
+  try {
+    const { notifLinks = {} } = await chrome.storage.local.get('notifLinks');
+    delete notifLinks[notificationId];
+    await chrome.storage.local.set({ notifLinks });
+  } catch (err) {
+    console.error('Failed to remove Nextcloud notification link:', err);
+  }
 });
 
 chrome.contextMenus.onClicked.addListener(async (info, tab) => {
@@ -87,6 +185,5 @@ function guessExtension(url, mimeType) {
 
 function notify(title, message) {
   // 1x1 transparent PNG data URI so notifications work without external icon files
-  const iconUrl = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
-  chrome.notifications.create({ type: 'basic', iconUrl, title, message });
+  chrome.notifications.create({ type: 'basic', iconUrl: ICON_DATA_URI, title, message });
 }

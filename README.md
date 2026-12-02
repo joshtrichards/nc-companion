@@ -9,3 +9,5 @@ A prototype browser extension for saving selected text, images, and links to Nex
 3. Right-click selected text, an image, or a link and choose **Save to Nextcloud**.
 
 Files are saved in the `Web Captures` folder. This is an early prototype; browser compatibility and some protected or cross-origin assets may require further work.
+
+While connected, the extension checks for Nextcloud notifications every two minutes and displays new ones as browser notifications.
