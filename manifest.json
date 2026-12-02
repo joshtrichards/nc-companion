@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Nextcloud Companion (Prototype)",
   "version": "0.1.0",
-  "description": "Save web assets and text directly to Nextcloud via Login Flow v2.",
+  "description": "Save web assets and quick-share files directly via Nextcloud.",
   "permissions": [
     "storage",
     "contextMenus",
@@ -15,6 +15,10 @@
     "https://*/*",
     "http://*/*"
   ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Nextcloud Quick-Share"
+  },
   "background": {
     "service_worker": "background.js",
     "scripts": ["background.js"],
