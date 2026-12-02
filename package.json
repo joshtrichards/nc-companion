@@ -1,0 +1,11 @@
+{
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "test:integration": "node --test test/integration/*.test.mjs"
+  },
+  "devDependencies": {
+    "playwright": "1.65.2"
+  }
+}

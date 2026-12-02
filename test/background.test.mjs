@@ -14,17 +14,22 @@ async function setup() {
     created: [],
     opened: [],
     cleared: [],
-    alarms: []
+    alarms: [],
+    uploads: []
   };
   globalThis.__notificationTestClient = {
     getAuth: async () => state.auth,
     fetchNotifications: async () => state.notifications,
-    uploadToNextcloud: async () => {}
+    uploadToNextcloud: async (...args) => {
+      if (state.uploadError) throw new Error('upload failed');
+      state.uploads.push(args);
+    }
   };
   globalThis.chrome = {
     runtime: {
       onInstalled: event('installed'),
-      onStartup: event('startup')
+      onStartup: event('startup'),
+      openOptionsPage: () => { state.optionsOpened = true; }
     },
     contextMenus: {
       create: (menu) => { state.menu = menu; },
@@ -55,6 +60,12 @@ async function setup() {
       clear: async (id) => { state.cleared.push(id); },
       onClicked: event('clicked'),
       onClosed: event('closed')
+    },
+    scripting: {
+      executeScript: async (options) => {
+        state.script = options;
+        return [{ result: state.assetResult }];
+      }
     },
     tabs: { create: async (options) => { state.opened.push(options); } }
   };
@@ -122,4 +133,59 @@ test('retries failed notifications and does not reuse seen IDs across accounts',
   await listeners.alarm({ name: 'poll-nc-notifications' });
   assert.equal(state.created.length, 2);
   assert.equal(state.storage.notifLinks['nc-notif-1'], 'https://other.example');
+});
+
+test('saves selected text as a Markdown clip', async () => {
+  const { listeners, state } = await setup();
+  await listeners.menuClicked({
+    menuItemId: 'save-to-nextcloud', selectionText: 'selected text', pageUrl: 'https://example.com/'
+  }, { id: 5 });
+  assert.match(state.uploads[0][0], /^clip-.*\.md$/);
+  assert.equal(new TextDecoder().decode(state.uploads[0][1]), '# Web Clip (https://example.com/)\n\nselected text');
+  assert.equal(state.uploads[0][2], 'text/markdown');
+  assert.equal(state.created[0].id.title, 'Saved to Nextcloud');
+});
+
+test('saves a fetched asset and reports fetch or upload errors', async () => {
+  const { listeners, state } = await setup();
+  const info = { menuItemId: 'save-to-nextcloud', srcUrl: 'https://example.com/image.png' };
+  state.assetResult = { bytes: [1, 2, 3], mimeType: 'image/png' };
+  await listeners.menuClicked(info, { id: 5 });
+  assert.equal(state.script.target.tabId, 5);
+  assert.deepEqual(state.script.args, [info.srcUrl]);
+  assert.match(state.uploads[0][0], /^capture-.*\.png$/);
+  assert.deepEqual(state.uploads[0][1], new Uint8Array([1, 2, 3]));
+  state.assetResult = { error: 'HTTP 403' };
+  await listeners.menuClicked(info, { id: 5 });
+  assert.equal(state.created.at(-1).id.message, 'HTTP 403');
+  state.assetResult = { bytes: [1], mimeType: 'image/png' };
+  state.uploadError = true;
+  await listeners.menuClicked(info, { id: 5 });
+  assert.equal(state.created.at(-1).id.message, 'upload failed');
+});
+
+test('opens setup instead of uploading when disconnected', async () => {
+  const { listeners, state } = await setup();
+  state.auth = null;
+  await listeners.menuClicked({ menuItemId: 'save-to-nextcloud', selectionText: 'text' }, { id: 5 });
+  assert.equal(state.optionsOpened, true);
+  assert.deepEqual(state.uploads, []);
+});
+
+test('injected fetcher reads asset bytes and reports HTTP failures', async () => {
+  const { listeners, state } = await setup();
+  state.assetResult = { bytes: [1], mimeType: 'image/png' };
+  await listeners.menuClicked({ menuItemId: 'save-to-nextcloud', linkUrl: 'https://example.com/image' }, { id: 5 });
+  let request;
+  globalThis.fetch = async (url, options) => {
+    request = { url, options };
+    return {
+      ok: true, headers: new Headers({ 'content-type': 'image/png' }),
+      arrayBuffer: async () => Uint8Array.from([1, 2]).buffer
+    };
+  };
+  assert.deepEqual(await state.script.func('https://example.com/image'), { bytes: [1, 2], mimeType: 'image/png' });
+  assert.equal(request.options.credentials, 'include');
+  globalThis.fetch = async () => ({ ok: false, status: 403 });
+  assert.deepEqual(await state.script.func('https://example.com/image'), { error: 'HTTP 403' });
 });
