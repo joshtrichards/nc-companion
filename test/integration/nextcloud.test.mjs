@@ -6,7 +6,7 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromium } from 'playwright';
+import { chromium, request } from 'playwright';
 
 const server = process.env.NC_SMOKE_URL;
 const username = process.env.NC_SMOKE_USERNAME;
@@ -28,7 +28,7 @@ test('signs in through Login Flow v2 and saves a file to Nextcloud', {
   let context;
   let options;
   let optionsReady = false;
-  const filename = `smoke-${randomUUID()}.txt`;
+  const filename = `smoke-${randomUUID()} résumé #1%.txt`;
   const uploadedFiles = [filename];
   const assetServer = createServer((request, response) => {
     if (request.url === '/frame') {
@@ -179,6 +179,53 @@ test('signs in through Login Flow v2 and saves a file to Nextcloud', {
     return res.text();
   }, { file: filename, text: content });
   assert.equal(savedContent, content);
+
+  const popup = await context.newPage();
+  await popup.goto(`chrome-extension://${extensionId}/popup.html`);
+  await popup.getByRole('button', { name: 'Browse Nextcloud files' }).click();
+  await popup.getByRole('button', { name: 'Folder: Web Captures', exact: true }).click();
+  await popup.getByRole('button', { name: `File: ${filename}`, exact: true }).click();
+  await popup.locator('#shareBox').waitFor({ state: 'visible' });
+  const shareUrl = await popup.locator('#shareUrl').inputValue();
+  assert.ok(shareUrl.startsWith(`${serverUrl.origin}/`));
+  const anonymous = await request.newContext();
+  try {
+    const publicDownload = await anonymous.get(`${shareUrl}/download`);
+    assert.equal(publicDownload.ok(), true, `Public download returned ${publicDownload.status()}`);
+    assert.equal(await publicDownload.text(), content);
+  } finally {
+    await anonymous.dispose();
+  }
+  await popup.getByRole('button', { name: 'Back', exact: true }).click();
+  await popup.getByRole('button', { name: 'Folder: Web Captures', exact: true }).waitFor();
+
+  const parserErrors = await options.evaluate(async () => {
+    const { listNextcloudFolder } = await import('./ncClient.js');
+    const originalFetch = window.fetch;
+    const cases = [
+      '<not-xml',
+      '<d:multistatus xmlns:d="DAV:"><d:response><d:href>https://evil.example/file</d:href></d:response></d:multistatus>',
+      '<d:multistatus xmlns:d="DAV:"></d:multistatus>'
+    ];
+    try {
+      const errors = [];
+      for (const xml of cases) {
+        window.fetch = async (url) => url.includes('/ocs/v2.php/cloud/user')
+          ? new Response(JSON.stringify({ ocs: { data: { id: 'test' } } }), { status: 200 })
+          : new Response(xml, { status: 207 });
+        try {
+          await listNextcloudFolder('/');
+          errors.push(null);
+        } catch (err) {
+          errors.push(err.message);
+        }
+      }
+      return errors;
+    } finally {
+      window.fetch = originalFetch;
+    }
+  });
+  assert.ok(parserErrors.every((message) => message?.includes('Invalid WebDAV folder response')));
 
   const overwriteError = await options.evaluate(async (file) => {
     const { uploadToNextcloud } = await import('./ncClient.js');

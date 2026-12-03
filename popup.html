@@ -12,6 +12,15 @@
       text-align: center; cursor: pointer; background: #f5fafe; transition: background 0.15s;
     }
     #dropzone.dragover { background: #e1f1fb; }
+    button { font: inherit; cursor: pointer; }
+    button:disabled { cursor: default; opacity: 0.6; }
+    #browseNextcloud { width: 100%; margin-top: 12px; padding: 8px; }
+    #folderBrowser { margin-top: 12px; }
+    #folderHeader { display: flex; align-items: center; gap: 8px; }
+    #folderPath { overflow-wrap: anywhere; }
+    #folderEntries { list-style: none; margin: 8px 0 0; padding: 0; max-height: 220px; overflow-y: auto; }
+    #folderEntries button { width: 100%; text-align: left; padding: 8px; border: 0; border-bottom: 1px solid #ddd; background: white; overflow-wrap: anywhere; }
+    #folderEntries button:hover { background: #f5fafe; }
     #status { margin-top: 12px; font-size: 13px; word-break: break-all; }
     #shareBox { display: none; margin-top: 8px; }
     #shareUrl { width: 100%; padding: 6px; font-size: 12px; box-sizing: border-box; }
@@ -25,8 +34,16 @@
 
   <div id="dropzone">Drop a file here or <strong>click to browse</strong></div>
   <input type="file" id="fileInput" hidden />
+  <button id="browseNextcloud" type="button">Browse Nextcloud files</button>
+  <section id="folderBrowser" aria-label="Nextcloud files" hidden>
+    <div id="folderHeader">
+      <button id="folderBack" type="button">Back</button>
+      <span id="folderPath"></span>
+    </div>
+    <ul id="folderEntries"></ul>
+  </section>
 
-  <div id="status"></div>
+  <div id="status" role="status"></div>
   <div id="shareBox">
     <input id="shareUrl" type="text" readonly />
   </div>

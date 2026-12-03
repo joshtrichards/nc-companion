@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { getAuth, saveAuth, refreshCorsBypassRule, uploadToNextcloud, createPublicShare, fetchNotifications } from '../ncClient.js';
+import { getAuth, saveAuth, refreshCorsBypassRule, uploadToNextcloud, listNextcloudFolder, createPublicShare, fetchNotifications } from '../ncClient.js';
 
 function setup(auth = { server: 'https://cloud.example', loginName: 'alice', appPassword: 'secret' }) {
   const state = { auth, requests: [], responses: [], rules: [] };
@@ -124,14 +124,25 @@ test('reports user lookup failures and prevents overwriting an existing file', a
 test('requires authentication before upload or sharing', async () => {
   const state = setup(null);
   await assert.rejects(uploadToNextcloud('a.txt', new Uint8Array()), /Not authenticated/);
-  await assert.rejects(createPublicShare('a.txt'), /Not authenticated/);
+  await assert.rejects(listNextcloudFolder('/'), /Not authenticated/);
+  await assert.rejects(createPublicShare('/a.txt'), /Not authenticated/);
   assert.equal(state.requests.length, 0);
+});
+
+test('reports folder listing errors and rejects invalid paths', async () => {
+  const state = setup();
+  await assert.rejects(listNextcloudFolder('/one/../two'), /Invalid Nextcloud file path/);
+  state.responses.push(userResponse('actual-id'), response(403));
+  await assert.rejects(listNextcloudFolder('/Projects & Notes'), /Failed to list Nextcloud folder: 403/);
+  assert.equal(state.requests[1].url, 'https://cloud.example/remote.php/dav/files/actual-id/Projects%20%26%20Notes');
+  assert.equal(state.requests[1].options.method, 'PROPFIND');
+  assert.equal(state.requests[1].options.headers.Depth, '1');
 });
 
 test('creates a read-only public share for the uploaded filename', async () => {
   const state = setup();
   state.responses.push(response(200, { ocs: { data: { url: 'https://cloud.example/s/abc' } } }));
-  assert.equal(await createPublicShare('a file.txt'), 'https://cloud.example/s/abc');
+  assert.equal(await createPublicShare('/Web Captures/a file.txt'), 'https://cloud.example/s/abc');
   const { url, options } = state.requests[0];
   assert.equal(url, 'https://cloud.example/ocs/v2.php/apps/files_sharing/api/v1/shares?format=json');
   assert.equal(options.method, 'POST');
@@ -144,8 +155,8 @@ test('creates a read-only public share for the uploaded filename', async () => {
 test('reports failed or malformed public-share responses', async () => {
   const state = setup();
   state.responses.push(response(403), response(200, { ocs: { data: {} } }));
-  await assert.rejects(createPublicShare('a.txt'), /Share creation failed: 403/);
-  await assert.rejects(createPublicShare('a.txt'), /Share URL missing/);
+  await assert.rejects(createPublicShare('/a.txt'), /Share creation failed: 403/);
+  await assert.rejects(createPublicShare('/a.txt'), /Share URL missing/);
 });
 
 test('fetches notifications and reports invalid responses', async () => {
@@ -173,6 +184,17 @@ test('uploads with a non-ASCII login name', async () => {
 test('creates a share with a non-ASCII login name', async () => {
   const state = setup({ server: 'https://cloud.example', loginName: '用户', appPassword: 'secret' });
   state.responses.push(response(200, { ocs: { data: { url: 'https://cloud.example/s/abc' } } }));
-  assert.equal(await createPublicShare('a.txt'), 'https://cloud.example/s/abc');
+  assert.equal(await createPublicShare('/a.txt'), 'https://cloud.example/s/abc');
   assert.equal(state.requests[0].options.headers.Authorization, `Basic ${Buffer.from('用户:secret').toString('base64')}`);
+});
+
+test('shares an existing nested file using its exact path', async () => {
+  const state = setup();
+  state.responses.push(response(200, { ocs: { data: { url: 'https://cloud.example/s/abc' } } }));
+  await createPublicShare('/Projects/résumé #1%.txt');
+  assert.equal(state.requests[0].options.body.get('path'), '/Projects/résumé #1%.txt');
+  for (const invalid of ['/', 'relative', '/one/../two', '/one//two']) {
+    await assert.rejects(createPublicShare(invalid), /Invalid Nextcloud file path/);
+  }
+  assert.equal(state.requests.length, 1);
 });

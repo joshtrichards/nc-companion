@@ -35,6 +35,27 @@ function authorization(auth) {
   return 'Basic ' + btoa(Array.from(bytes, (byte) => String.fromCharCode(byte)).join(''));
 }
 
+async function davBaseUrl(auth) {
+  const userRes = await fetch(`${auth.server}/ocs/v2.php/cloud/user?format=json`, {
+    headers: { Authorization: authorization(auth), 'OCS-APIRequest': 'true', Accept: 'application/json' },
+    credentials: 'omit'
+  });
+  if (!userRes.ok) throw new Error(`Failed to resolve Nextcloud user: ${userRes.status}`);
+  const userId = (await userRes.json())?.ocs?.data?.id;
+  if (typeof userId !== 'string' || !userId) throw new Error('Nextcloud user ID missing from response.');
+  return `${auth.server}/remote.php/dav/files/${encodeURIComponent(userId)}`;
+}
+
+function pathParts(path) {
+  if (typeof path !== 'string' || !path.startsWith('/')) throw new Error('Invalid Nextcloud file path.');
+  if (path === '/') return [];
+  const parts = path.slice(1).split('/');
+  if (parts.some((part) => !part || part === '.' || part === '..' || part.includes('\0'))) {
+    throw new Error('Invalid Nextcloud file path.');
+  }
+  return parts;
+}
+
 export async function saveAuth(auth) {
   const { ncAuth: previous } = await chrome.storage.local.get('ncAuth');
   let previousServer;
@@ -113,15 +134,7 @@ export async function uploadToNextcloud(filename, bytes, mimeType) {
   if (!auth) throw new Error('Not authenticated with Nextcloud.');
 
   const authHeader = authorization(auth);
-  const userRes = await fetch(`${auth.server}/ocs/v2.php/cloud/user?format=json`, {
-    headers: { Authorization: authHeader, 'OCS-APIRequest': 'true', Accept: 'application/json' },
-    credentials: 'omit'
-  });
-  if (!userRes.ok) throw new Error(`Failed to resolve Nextcloud user: ${userRes.status}`);
-  const userId = (await userRes.json())?.ocs?.data?.id;
-  if (typeof userId !== 'string' || !userId) throw new Error('Nextcloud user ID missing from response.');
-
-  const baseDav = `${auth.server}/remote.php/dav/files/${encodeURIComponent(userId)}`;
+  const baseDav = await davBaseUrl(auth);
   const folderUrl = `${baseDav}/Web%20Captures`;
   const targetUrl = `${folderUrl}/${encodeURIComponent(filename)}`;
 
@@ -154,17 +167,81 @@ export async function uploadToNextcloud(filename, bytes, mimeType) {
 }
 
 /**
- * Creates a public link share for a file inside /Web Captures and returns the URL.
+ * Lists immediate children of a Nextcloud folder.
  */
-export async function createPublicShare(filename) {
+export async function listNextcloudFolder(path = '/') {
   const auth = await getAuth();
   if (!auth) throw new Error('Not authenticated with Nextcloud.');
+
+  const parts = pathParts(path);
+  const baseDav = await davBaseUrl(auth);
+  const folderUrl = `${baseDav}/${parts.map(encodeURIComponent).join('/')}`;
+  const res = await fetch(folderUrl, {
+    method: 'PROPFIND',
+    headers: {
+      Authorization: authorization(auth),
+      Depth: '1',
+      'Content-Type': 'application/xml; charset=utf-8'
+    },
+    body: '<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:resourcetype/></d:prop></d:propfind>',
+    credentials: 'omit'
+  });
+  if (!res.ok) throw new Error(`Failed to list Nextcloud folder: ${res.status}`);
+
+  const xml = new DOMParser().parseFromString(await res.text(), 'application/xml');
+  if (xml.querySelector('parsererror') || xml.documentElement?.localName !== 'multistatus' ||
+      xml.documentElement.namespaceURI !== 'DAV:') {
+    throw new Error('Invalid WebDAV folder response.');
+  }
+  const origin = new URL(baseDav).origin;
+  const folderSegments = new URL(folderUrl).pathname.split('/').filter(Boolean).map(decodeURIComponent);
+  const entries = [];
+  let foundFolder = false;
+  for (const item of xml.getElementsByTagNameNS('DAV:', 'response')) {
+    const href = item.getElementsByTagNameNS('DAV:', 'href')[0]?.textContent;
+    if (!href) throw new Error('Invalid WebDAV folder response: missing path.');
+    const url = new URL(href, `${folderUrl.replace(/\/$/, '')}/`);
+    if (url.origin !== origin || url.search || url.hash) throw new Error('Invalid WebDAV folder response: unexpected path.');
+    const segments = url.pathname.split('/').filter(Boolean).map(decodeURIComponent);
+    if (segments.some((part) => part.includes('/') || part.includes('\0')) ||
+        folderSegments.some((part, index) => segments[index] !== part) ||
+        segments.length < folderSegments.length || segments.length > folderSegments.length + 1) {
+      throw new Error('Invalid WebDAV folder response: unexpected path.');
+    }
+    const props = Array.from(item.getElementsByTagNameNS('DAV:', 'propstat')).find((propstat) =>
+      /^HTTP\/\S+ 2\d\d(?:\s|$)/.test(propstat.getElementsByTagNameNS('DAV:', 'status')[0]?.textContent || '')
+    );
+    const resourceType = props?.getElementsByTagNameNS('DAV:', 'resourcetype')[0];
+    if (!resourceType) throw new Error('Invalid WebDAV folder response: missing resource type.');
+    if (segments.length === folderSegments.length) {
+      foundFolder = true;
+      continue;
+    }
+    const name = segments.at(-1);
+    if (name === '.' || name === '..') throw new Error('Invalid WebDAV folder response: unexpected path.');
+    entries.push({
+      name,
+      path: `/${[...parts, name].join('/')}`,
+      isFolder: resourceType.getElementsByTagNameNS('DAV:', 'collection').length > 0
+    });
+  }
+  if (!foundFolder) throw new Error('Invalid WebDAV folder response: folder missing.');
+  return entries.sort((a, b) => Number(b.isFolder) - Number(a.isFolder) || a.name.localeCompare(b.name));
+}
+
+/**
+ * Creates a read-only public link share for a Nextcloud file path.
+ */
+export async function createPublicShare(path) {
+  const auth = await getAuth();
+  if (!auth) throw new Error('Not authenticated with Nextcloud.');
+  if (!pathParts(path).length) throw new Error('Invalid Nextcloud file path.');
 
   const authHeader = authorization(auth);
   const shareEndpoint = `${auth.server}/ocs/v2.php/apps/files_sharing/api/v1/shares?format=json`;
 
   const body = new URLSearchParams({
-    path: `/Web Captures/${filename}`,
+    path,
     shareType: '3',   // 3 = Public link
     permissions: '1'  // 1 = Read-only
   });

@@ -3,10 +3,12 @@ import assert from 'node:assert/strict';
 import { element, importWithClient, waitFor } from './helpers.mjs';
 
 async function setup(auth = { loginName: 'alice' }) {
-  const ids = ['dropzone', 'fileInput', 'status', 'shareBox', 'shareUrl', 'settingsLink', 'loginNow'];
+  const ids = ['dropzone', 'fileInput', 'status', 'shareBox', 'shareUrl', 'settingsLink', 'loginNow',
+    'browseNextcloud', 'folderBrowser', 'folderBack', 'folderPath', 'folderEntries'];
   const elements = Object.fromEntries(ids.map((id) => [id, element()]));
-  const state = { uploaded: [], shared: [], copied: [], auth };
-  globalThis.document = { getElementById: (id) => elements[id] };
+  elements.folderBrowser.hidden = true;
+  const state = { uploaded: [], shared: [], copied: [], auth, folders: {} };
+  globalThis.document = { getElementById: (id) => elements[id], createElement: () => element() };
   globalThis.chrome = { runtime: { openOptionsPage: () => { state.opened = true; } } };
   Object.defineProperty(globalThis, 'navigator', {
     configurable: true,
@@ -21,9 +23,13 @@ async function setup(auth = { loginName: 'alice' }) {
       if (state.uploadError) throw new Error('upload failed');
       state.uploaded.push(args);
     },
-    createPublicShare: async (filename) => {
+    listNextcloudFolder: async (path) => {
+      if (state.listError) throw new Error('listing failed');
+      return state.folders[path] || [];
+    },
+    createPublicShare: async (path) => {
       if (state.shareError) throw new Error('sharing failed');
-      state.shared.push(filename);
+      state.shared.push(path);
       return 'https://cloud.example/s/abc';
     }
   });
@@ -33,6 +39,7 @@ async function setup(auth = { loginName: 'alice' }) {
 test('offers setup when disconnected', async () => {
   const { elements, state } = await setup(null);
   assert.equal(elements.dropzone.style.display, 'none');
+  assert.equal(elements.browseNextcloud.hidden, true);
   assert.match(elements.status.innerHTML, /Not connected/);
   elements.loginNow.click();
   assert.equal(state.opened, true);
@@ -54,10 +61,51 @@ test('uploads a file, creates a share and displays the copied URL', async () => 
   assert.match(state.uploaded[0][0], /^\d{4}-\d\d-\d\d-\d\d-\d\d-\d\d_[0-9a-f-]{36}_example\.txt$/);
   assert.deepEqual(state.uploaded[0][1], new Uint8Array([1, 2, 3]));
   assert.equal(state.uploaded[0][2], 'text/plain');
-  assert.equal(state.shared[0], state.uploaded[0][0]);
+  assert.equal(state.shared[0], `/Web Captures/${state.uploaded[0][0]}`);
   assert.deepEqual(state.copied, ['https://cloud.example/s/abc']);
   assert.equal(elements.shareUrl.value, state.copied[0]);
   assert.equal(elements.shareUrl.selected, true);
+});
+
+test('browses folders and shares an existing file without uploading', async () => {
+  const { elements, state } = await setup();
+  state.folders['/'] = [{ name: 'Projects', path: '/Projects', isFolder: true }];
+  state.folders['/Projects'] = [{ name: 'résumé #1.txt', path: '/Projects/résumé #1.txt', isFolder: false }];
+  elements.browseNextcloud.click();
+  await waitFor(() => elements.folderEntries.children.length === 1);
+  assert.equal(elements.folderPath.textContent, '/');
+  elements.folderEntries.children[0].children[0].click();
+  await waitFor(() => elements.folderPath.textContent === '/Projects');
+  elements.folderEntries.children[0].children[0].click();
+  await waitFor(() => state.copied.length === 1);
+  assert.deepEqual(state.shared, ['/Projects/résumé #1.txt']);
+  assert.deepEqual(state.uploaded, []);
+  assert.equal(elements.shareUrl.value, 'https://cloud.example/s/abc');
+  elements.folderBack.click();
+  await waitFor(() => elements.folderPath.textContent === '/');
+});
+
+test('reports folder listing errors and empty folders', async () => {
+  const { elements, state } = await setup();
+  state.listError = true;
+  elements.browseNextcloud.click();
+  await waitFor(() => elements.status.textContent.includes('listing failed'));
+  state.listError = false;
+  elements.browseNextcloud.click();
+  elements.browseNextcloud.click();
+  await waitFor(() => elements.status.textContent === 'This folder is empty.');
+});
+
+test('reports failure creating an existing file share', async () => {
+  const { elements, state } = await setup();
+  state.folders['/'] = [{ name: 'file.txt', path: '/file.txt', isFolder: false }];
+  state.shareError = true;
+  elements.browseNextcloud.click();
+  await waitFor(() => elements.folderEntries.children.length === 1);
+  elements.folderEntries.children[0].children[0].click();
+  await waitFor(() => elements.status.textContent.includes('sharing failed'));
+  assert.equal(elements.shareBox.style.display, 'none');
+  assert.deepEqual(state.uploaded, []);
 });
 
 test('accepts a dropped file', async () => {

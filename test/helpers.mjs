@@ -8,6 +8,7 @@ export async function importWithClient(file, client) {
 export const normalizeServerUrl = (...args) => globalThis.__testClient.normalizeServerUrl(...args);
 export const saveAuth = (...args) => globalThis.__testClient.saveAuth(...args);
 export const uploadToNextcloud = (...args) => globalThis.__testClient.uploadToNextcloud(...args);
+export const listNextcloudFolder = (...args) => globalThis.__testClient.listNextcloudFolder(...args);
 export const createPublicShare = (...args) => globalThis.__testClient.createPublicShare(...args);`;
   const stubUrl = `data:text/javascript;base64,${Buffer.from(stub).toString('base64')}`;
   const source = (await readFile(new URL(`../${file}`, import.meta.url), 'utf8'))
@@ -25,8 +26,15 @@ export function element() {
     value: '',
     textContent: '',
     disabled: false,
+    children: [],
     files: [],
     addEventListener(name, fn) { listeners[name] = fn; },
+    append(child) { this.children.push(child); },
+    replaceChildren(...children) { this.children = children; },
+    querySelectorAll(selector) {
+      if (selector !== 'button') throw new Error(`Unexpected selector: ${selector}`);
+      return this.children.flatMap((child) => child.children);
+    },
     click() { return listeners.click?.({ preventDefault() {} }); },
     select() { this.selected = true; }
   };

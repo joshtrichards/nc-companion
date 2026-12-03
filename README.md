@@ -6,7 +6,7 @@ A prototype browser extension for saving selected text, images, and links to Nex
 
 - **Connect:** Sign in to your Nextcloud server using Login Flow v2.
 - **Save web content:** Right-click selected text, images, or links to save them in `Web Captures`. Text is saved as a Markdown clip.
-- **Quick-share:** Drop or select a file to upload it and create a read-only public link. The extension attempts to copy the link to your clipboard.
+- **Quick-share:** Upload a local file or browse for an existing Nextcloud file to create a read-only public link. The extension attempts to copy the link to your clipboard.
 - **Notifications:** Check for Nextcloud notifications every two minutes, show their count on the toolbar badge, and open them from browser notifications.
 
 ## Screenshots
@@ -17,7 +17,7 @@ Connect to a Nextcloud server:
 
 Quick-share a file:
 
-<img src="docs/screenshots/quick-share.png" alt="Nextcloud Quick-Share popup with a file drop zone" width="332">
+<img src="docs/screenshots/quick-share.png" alt="Nextcloud Quick-Share popup with a file drop zone and Nextcloud file browser button" width="332">
 
 ## Browser support
 
@@ -32,6 +32,8 @@ Quick-share a file:
 3. Right-click selected text, an image, or a link and choose **Save to Nextcloud**.
 
 Files are saved in the `Web Captures` folder. This is an early prototype; browser compatibility and some protected or cross-origin assets may require further work.
+
+To share a file, open the extension popup and drop or select a local file, or choose **Browse Nextcloud files** to navigate your folders and select an existing file. Selecting a file creates a public link immediately; server sharing policies still apply. Existing files are shared in place, without uploading another copy.
 
 While connected, the extension checks for Nextcloud notifications every two minutes and displays new ones as browser notifications.
 The toolbar badge shows the number of active Nextcloud notifications, up to `999+`, and disappears when there are none. It updates on each successful poll; if polling fails, the last count remains visible. Dismissing a browser notification does not mark it read in Nextcloud.
@@ -51,6 +53,6 @@ NC_SMOKE_PASSWORD='test-password' \
 npm run test:integration
 ```
 
-The smoke test signs in through Login Flow v2, saves and reads a file, and exercises cross-origin asset capture. It attempts to remove the files and revoke its app password afterward; the `Web Captures` folder may remain. It grants test origins host permission in a temporary extension manifest, so it does not test the permission prompt. Use HTTPS, except for a loopback test server.
+The smoke test signs in through Login Flow v2, saves and reads a file, shares it using the folder browser, and exercises cross-origin asset capture. It attempts to remove the files and revoke its app password afterward; the `Web Captures` folder may remain. It grants test origins host permission in a temporary extension manifest, so it does not test the permission prompt. Use HTTPS, except for a loopback test server.
 
 To check login names that differ from user IDs, use such a test account and set `NC_SMOKE_EXPECT_DISTINCT_LOGIN=1`.
