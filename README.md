@@ -43,6 +43,10 @@ Receive Nextcloud notifications:
 
 <img src="docs/screenshots/notifications.png" alt="Example browser notification from Nextcloud Companion" width="360">
 
+See the active notification count on the toolbar:
+
+<img src="docs/screenshots/notification-badge.png" alt="Nextcloud Companion toolbar icon showing a badge count of two" width="224">
+
 ## Browser support
 
 - **Chromium:** The smoke test has passed on Chromium 159. Chrome 121 or later and other current Chromium-based desktop browsers, including Edge, Brave, and Opera, are expected to work but have not been tested individually.
