@@ -55,7 +55,9 @@ See the active notification count on the toolbar:
 
 ## Getting started
 
-1. Load this directory as an unpacked extension in a Chromium-based browser.
+1. Load the extension:
+   - **Chromium-based browsers:** Open the extensions page (for example, `chrome://extensions`), enable **Developer mode**, and select **Load unpacked**. Choose this directory.
+   - **Firefox:** Open `about:debugging#/runtime/this-firefox`, select **Load Temporary Add-on**, and choose this directory’s `manifest.json`. Firefox removes the temporary add-on when it closes.
 2. Open the extension’s options and connect to your Nextcloud server.
 3. Right-click selected text, an image, or a link and choose **Save to Nextcloud**.
 
