@@ -97,12 +97,19 @@ A unified "Nextcloud Companion" extension -- a single browser hub that connects 
 ### Future ideas
 
 - Integrations:
-  - Deck, Notes, Tasks, Calendar
+  - Notes
+  - Tasks
+  - Calendar
+  - Deck
   - Talk (quick replying)
   - Approvals
-- Customization
-  - Share link type/permissions
-  - Save destination(s)
+- Sharing
+  - Optional password protection / expiration date inputs in the popup for instances that enforce share policies
+  - Link type
+  - Permissions
+- Save destination
+  - Automatic sub-folders by file type, like `/Web Captures/{Images, Text, Pages`) 
+  - Custom target folder 
 - Notifications
   - Ability to disable in-browser notifications (to minimize interruptions), letting user rely on badge count
   - Less polling/more real-time
