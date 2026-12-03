@@ -96,6 +96,7 @@ A unified "Nextcloud Companion" extension -- a single browser hub that connects 
   - Share link type/permissions
   - Save destination(s)
 - Notifications
+  - Ability to disable in-browser notifications (to minimize interruptions), letting user rely on badge count
   - Less polling/more real-time
   - More direct actions without opening a link:
     - Mark a notification as read
