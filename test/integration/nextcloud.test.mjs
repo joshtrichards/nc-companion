@@ -69,7 +69,7 @@ test('signs in through Login Flow v2 and saves a file to Nextcloud', {
           });
           if (!revoke.ok) throw new Error(`Failed to revoke smoke app password: ${revoke.status}`);
         }
-      }, filename);
+      }, uploadedFiles);
     } finally {
       try {
         await context?.close();
