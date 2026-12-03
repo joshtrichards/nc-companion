@@ -30,6 +30,15 @@ export function normalizeServerUrl(server) {
   return url.href.replace(/\/+$/, '');
 }
 
+export function hostPermissionPattern(origin) {
+  const url = new URL(origin);
+  if (!['http:', 'https:'].includes(url.protocol)) {
+    throw new Error('Host permission requires an HTTP or HTTPS origin.');
+  }
+  // Firefox match patterns do not support ports; the grant covers every port on this host.
+  return `${url.protocol}//${url.hostname}/*`;
+}
+
 function authorization(auth) {
   const bytes = new TextEncoder().encode(`${auth.loginName}:${auth.appPassword}`);
   return 'Basic ' + btoa(Array.from(bytes, (byte) => String.fromCharCode(byte)).join(''));

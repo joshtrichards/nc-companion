@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { getAuth, saveAuth, refreshCorsBypassRule, uploadToNextcloud, listNextcloudFolder, createPublicShare, fetchNotifications } from '../ncClient.js';
+import { getAuth, hostPermissionPattern, saveAuth, refreshCorsBypassRule, uploadToNextcloud, listNextcloudFolder, createPublicShare, fetchNotifications } from '../ncClient.js';
 
 function setup(auth = { server: 'https://cloud.example', loginName: 'alice', appPassword: 'secret' }) {
   const state = { auth, requests: [], responses: [], rules: [] };
@@ -36,6 +36,13 @@ function response(status, data) {
 function userResponse(id = 'alice') {
   return response(200, { ocs: { data: { id } } });
 }
+
+test('host permission patterns omit ports while preserving schemes and IPv6 hosts', () => {
+  assert.equal(hostPermissionPattern('http://localhost:9999'), 'http://localhost/*');
+  assert.equal(hostPermissionPattern('https://cloud.example:8443/path'), 'https://cloud.example/*');
+  assert.equal(hostPermissionPattern('http://[::1]:9999'), 'http://[::1]/*');
+  assert.throws(() => hostPermissionPattern('file:///tmp/file'), /HTTP or HTTPS/);
+});
 
 test('stores authentication and installs the server rule', async () => {
   const state = setup(null);

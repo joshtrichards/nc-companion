@@ -5,6 +5,7 @@ let moduleId = 0;
 export async function importWithClient(file, client) {
   globalThis.__testClient = client;
   const stub = `export const getAuth = (...args) => globalThis.__testClient.getAuth(...args);
+  export { hostPermissionPattern } from '${new URL('../ncClient.js', import.meta.url).href}';
 export const normalizeServerUrl = (...args) => globalThis.__testClient.normalizeServerUrl(...args);
 export const saveAuth = (...args) => globalThis.__testClient.saveAuth(...args);
 export const uploadToNextcloud = (...args) => globalThis.__testClient.uploadToNextcloud(...args);

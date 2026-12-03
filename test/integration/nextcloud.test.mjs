@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, request } from 'playwright';
+import { hostPermissionPattern } from '../../ncClient.js';
 
 const server = process.env.NC_SMOKE_URL;
 const username = process.env.NC_SMOKE_USERNAME;
@@ -99,7 +100,9 @@ test('signs in through Login Flow v2 and saves a file to Nextcloud', {
   }
   const manifestPath = join(extensionDir, 'manifest.json');
   const manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
-  manifest.host_permissions = [`${serverUrl.origin}/*`, `${assetOrigin}/*`, `${pageOrigin}/*`];
+  manifest.host_permissions = Array.from(new Set(
+    [serverUrl.origin, assetOrigin, pageOrigin].map(hostPermissionPattern)
+  ));
   await writeFile(manifestPath, JSON.stringify(manifest, null, 2));
 
   context = await chromium.launchPersistentContext('', {

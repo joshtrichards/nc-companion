@@ -67,6 +67,8 @@ While connected, the extension checks for Nextcloud notifications every two minu
 
 Nextcloud connections require HTTPS, except for loopback addresses used for local development. If an asset cannot be read from its page, the extension opens a tab to request access to the relevant origin and retry. Some sites may still prevent access to protected assets.
 
+Browser host permissions cover all ports on the approved host and scheme; requests still use the configured server or asset URL, including its port.
+
 ## Testing
 
 With Node.js 20 or later, run `npm ci` and then `npm test`.

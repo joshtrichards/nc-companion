@@ -1,4 +1,4 @@
-import { getAuth, normalizeServerUrl, saveAuth } from './ncClient.js';
+import { getAuth, hostPermissionPattern, normalizeServerUrl, saveAuth } from './ncClient.js';
 
 const urlInput = document.getElementById('serverUrl');
 const connectBtn = document.getElementById('connectBtn');
@@ -20,7 +20,7 @@ connectBtn.addEventListener('click', async () => {
     connectBtn.disabled = true;
     statusEl.textContent = 'Requesting host permission...';
     const origin = new URL(server).origin;
-    const granted = await chrome.permissions.request({ origins: [`${origin}/*`] });
+    const granted = await chrome.permissions.request({ origins: [hostPermissionPattern(origin)] });
     if (!granted) throw new Error('Host permission denied.');
 
     statusEl.textContent = 'Initiating Login Flow v2...';

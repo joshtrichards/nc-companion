@@ -49,6 +49,14 @@ test('requests the asset origin and saves cross-origin bytes', async () => {
   assert.equal(elements.allowBtn.disabled, true);
 });
 
+test('requests a portless permission for an asset on a non-default port', async () => {
+  const { elements, state } = await setup({ url: 'http://localhost:9999/image.png', tabId: 5, frameId: 7 });
+  assert.equal(elements.origin.textContent, 'http://localhost:9999');
+  await elements.allowBtn.click();
+  assert.deepEqual(state.permission, { origins: ['http://localhost/*'] });
+  assert.equal(state.request.url, 'http://localhost:9999/image.png');
+});
+
 test('allows retry when permission is denied', async () => {
   const { elements, state } = await setup();
   state.granted = false;

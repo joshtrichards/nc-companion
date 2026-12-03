@@ -1,4 +1,4 @@
-import { uploadToNextcloud } from './ncClient.js';
+import { hostPermissionPattern, uploadToNextcloud } from './ncClient.js';
 import { fetchInPageContext, captureFilename, assetPermissionOrigin } from './assetUtils.js';
 
 const originEl = document.getElementById('origin');
@@ -27,7 +27,7 @@ loadTask().catch((err) => {
 allowBtn.addEventListener('click', async () => {
   try {
     allowBtn.disabled = true;
-    const granted = await chrome.permissions.request({ origins: [`${origin}/*`] });
+    const granted = await chrome.permissions.request({ origins: [hostPermissionPattern(origin)] });
     if (!granted) throw new Error('Host permission denied.');
 
     statusEl.textContent = 'Fetching asset...';

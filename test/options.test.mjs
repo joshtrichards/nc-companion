@@ -76,6 +76,35 @@ test('requests permission, polls approval and stores the credentials', async () 
   assert.match(elements.status.textContent, /Connected as alice/);
 });
 
+test('requests a portless host permission but connects to the configured localhost port', async () => {
+  const { elements, state } = await setup();
+  elements.serverUrl.value = 'http://localhost:9999';
+  globalThis.fetch = async (url, options) => {
+    if (url.endsWith('/index.php/login/v2')) {
+      state.init = { url, options };
+      return { ok: true, json: async () => ({
+        poll: { endpoint: 'http://localhost:9999/poll', token: 'token' },
+        login: 'http://localhost:9999/login'
+      }) };
+    }
+    state.poll = { url, options };
+    return {
+      ok: true, status: 200,
+      json: async () => ({ server: 'http://localhost:9999', loginName: 'alice', appPassword: 'secret' })
+    };
+  };
+  const connecting = elements.connectBtn.click();
+  await waitFor(() => state.timer);
+  assert.deepEqual(state.request, { origins: ['http://localhost/*'] });
+  assert.equal(state.init.url, 'http://localhost:9999/index.php/login/v2');
+  assert.equal(state.loginUrl, 'http://localhost:9999/login');
+  await state.timer.fn();
+  await connecting;
+  assert.equal(state.poll.url, 'http://localhost:9999/poll');
+  assert.equal(state.saved[0].server, 'http://localhost:9999');
+  assert.match(elements.status.textContent, /Connected as alice/);
+});
+
 test('reports login initialization failures and enables retry', async () => {
   const { elements } = await setup();
   globalThis.fetch = async () => ({ ok: false, status: 503 });
