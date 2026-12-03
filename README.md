@@ -2,6 +2,13 @@
 
 A prototype browser extension for saving selected text, images, and links to Nextcloud.
 
+## Features
+
+- **Connect:** Sign in to your Nextcloud server using Login Flow v2.
+- **Save web content:** Right-click selected text, images, or links to save them in `Web Captures`. Text is saved as a Markdown clip.
+- **Quick-share:** Drop or select a file to upload it and create a read-only public link. The extension attempts to copy the link to your clipboard.
+- **Notifications:** Check for Nextcloud notifications every two minutes and open them from browser notifications.
+
 ## Screenshots
 
 Connect to a Nextcloud server:
