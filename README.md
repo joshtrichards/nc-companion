@@ -50,7 +50,7 @@ See the active notification count on the toolbar:
 ## Browser support
 
 - **Chromium:** The smoke test has passed on Chromium 159. Chrome 121 or later and other current Chromium-based desktop browsers, including Edge, Brave, and Opera, are expected to work but have not been tested individually.
-- **Firefox:** Firefox 159 can load the extension as a temporary add-on, but functionality has not been fully tested. Signing and distribution require a Firefox add-on ID and data-collection metadata.
+- **Firefox:** Firefox 159 loaded the extension as a temporary add-on and completed Login Flow v2 against a local HTTP Nextcloud instance. Other functionality remains unverified. Signing and distribution require a Firefox add-on ID and data-collection metadata.
 - **Safari:** Not supported as-is; Safari extensions do not provide the notifications API used here.
 
 ## Getting started
