@@ -2,6 +2,16 @@
 
 A prototype browser extension for saving selected text, images, and links to Nextcloud.
 
+## Screenshots
+
+Connect to a Nextcloud server:
+
+<img src="docs/screenshots/setup.png" alt="Nextcloud connection setup with a server URL field and login button" width="560">
+
+Quick-share a file:
+
+<img src="docs/screenshots/quick-share.png" alt="Nextcloud Quick-Share popup with a file drop zone" width="332">
+
 ## Browser support
 
 - **Chromium:** The smoke test has passed on Chromium 159. Chrome 121 or later and other current Chromium-based desktop browsers, including Edge, Brave, and Opera, are expected to work but have not been tested individually.
