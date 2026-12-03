@@ -1,13 +1,29 @@
-# Nextcloud Companion
+# Nextcloud (Browser) Companion
 
-A prototype browser extension for saving selected text, images, and links to Nextcloud.
+**Nextcloud Companion** is a browser extension that lets you capture web content (images, links, and text snippets), perform quick actions (e.g., sharing new or existing files), and monitor notifications without interrupting your workflow. Many actions can be performed without leaving your current tab or window.
+
+⚠️⚠️⚠️ This is currently an almost entirely LLM-coded MVP/prototype; do not use in production at this time!
 
 ## Features
 
 - **Connect:** Sign in to your Nextcloud server using Login Flow v2.
-- **Save web content:** Right-click selected text, images, or links to save them in `Web Captures`. Text is saved as a Markdown clip.
-- **Quick-share:** Upload a local file or browse for an existing Nextcloud file to create a read-only public link. The extension attempts to copy the link to your clipboard.
-- **Notifications:** Check for Nextcloud notifications every two minutes, show their count on the toolbar badge, and open them from browser notifications.
+  - Stay logged in even when you don't have a dedicated tab or window open to your Nextcloud account.
+  - Authenticate once via Nextcloud's native browser login flow.
+- **Save web content:** Right-click selected text, images, or links to save them to your Nextcloud account.
+  - Automatically stored in `/Web Captures`.
+  - Text is saved as a Markdown clip.
+  - Link content is saved, not merely bookmarked.
+- **Quick-share:** Create a new Nextcloud file share.
+  - *Local files*: Drop or select a file to upload.
+  - *Existing Nextcloud files*: Browse and select an existing Nextcloud file.
+  - The share is created as a read-only public share link.
+  - The link is automatically copied to your clipboard (if possible).
+- **Notifications:** Monitor Nextcloud notifications (e.g., file shares, mentions, calendar reminders)
+  - New items appear as browser notifications.
+  - The first poll may include existing notifications.
+  - Click a notification to open its link in a new tab; if it has no link, the server opens instead.
+  - The toolbar badge shows the current active count.
+  - Updated every two minutes.
 
 ## Screenshots
 
@@ -35,8 +51,7 @@ Files are saved in the `Web Captures` folder. This is an early prototype; browse
 
 To share a file, open the extension popup and drop or select a local file, or choose **Browse Nextcloud files** to navigate your folders and select an existing file. Selecting a file creates a public link immediately; server sharing policies still apply. Existing files are shared in place, without uploading another copy.
 
-While connected, the extension checks for Nextcloud notifications every two minutes and displays new ones as browser notifications.
-The toolbar badge shows the number of active Nextcloud notifications, up to `999+`, and disappears when there are none. It updates on each successful poll; if polling fails, the last count remains visible. Dismissing a browser notification does not mark it read in Nextcloud.
+While connected, the extension checks for Nextcloud notifications every two minutes and displays new ones as browser notifications. The toolbar badge shows the number of active Nextcloud notifications, up to `999+`, and disappears when there are none. It updates on each successful poll; if polling fails, the last count remains visible. Dismissing a browser notification does not mark it read in Nextcloud.
 
 Nextcloud connections require HTTPS, except for loopback addresses used for local development. If an asset cannot be read from its page, the extension opens a tab to request access to the relevant origin and retry. Some sites may still prevent access to protected assets.
 
@@ -56,3 +71,41 @@ npm run test:integration
 The smoke test signs in through Login Flow v2, saves and reads a file, shares it using the folder browser, and exercises cross-origin asset capture. It attempts to remove the files and revoke its app password afterward; the `Web Captures` folder may remain. It grants test origins host permission in a temporary extension manifest, so it does not test the permission prompt. Use HTTPS, except for a loopback test server.
 
 To check login names that differ from user IDs, use such a test account and set `NC_SMOKE_EXPECT_DISTINCT_LOGIN=1`.
+
+## Roadmap
+
+### Vision
+
+A unified "Nextcloud Companion" extension -- a single browser hub that connects web browsing directly to core Nextcloud apps (Files, Talk, Deck, Notes, and Calendar) using a single login flow.
+
+### Future ideas
+
+- Integrations:
+  - Deck, Notes, Tasks, Calendar
+  - Talk (quick replying)
+  - Approvals
+- Customization
+  - Share link type/permissions
+  - Save destination(s)
+- Notifications
+  - Less polling/more real-time
+  - More direct actions without opening a link:
+    - Mark a notification as read
+    - Accept a share
+    - Reply
+- Unified Search
+  - Global search across your Nextcloud Files, Contacts, Notes, Calendar events, and more simultaneously
+- Admin-only integrations:
+  - App updates, instance updates
+- Browser testing/compatibility
+  - Chromium/Chrome
+  - Firefox et al.
+  - Safari/WebKit
+- Quick actions:
+  - Quick local file upload (w/o sharing)
+- File transfers
+  - Large (chunked) uploads
+  - Background "quick select" downloads (instance->local)
+- Maintainability/consistency
+  - Shared implementations/re-usable libraries (transfers, notifications, etc.)
+- Translation/Localization
