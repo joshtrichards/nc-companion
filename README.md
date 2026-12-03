@@ -31,9 +31,17 @@ Connect to a Nextcloud server:
 
 <img src="docs/screenshots/setup.png" alt="Nextcloud connection setup with a server URL field and login button" width="560">
 
+Save selected web content:
+
+<img src="docs/screenshots/save-web-content.png" alt="Selected text and the Save to Nextcloud browser context menu action" width="760">
+
 Quick-share a file:
 
 <img src="docs/screenshots/quick-share.png" alt="Nextcloud Quick-Share popup with a file drop zone and Nextcloud file browser button" width="332">
+
+Receive Nextcloud notifications:
+
+<img src="docs/screenshots/notifications.png" alt="Example browser notification from Nextcloud Companion" width="360">
 
 ## Browser support
 
