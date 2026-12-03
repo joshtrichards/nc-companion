@@ -43,9 +43,21 @@ function pollNotifications() {
 
 async function checkNewNotifications() {
   const auth = await getAuth();
-  if (!auth) return;
+  if (!auth) {
+    await chrome.action.setBadgeText({ text: '' });
+    return;
+  }
 
   const notifications = await fetchNotifications();
+  if (notifications.some((item) => !Number.isInteger(item.notification_id))) {
+    throw new Error('Invalid notification ID in Nextcloud response.');
+  }
+  const activeIds = new Set(notifications.map((item) => item.notification_id));
+  await chrome.action.setBadgeBackgroundColor({ color: '#0082c9' });
+  await chrome.action.setBadgeText({
+    text: activeIds.size > 999 ? '999+' : activeIds.size ? String(activeIds.size) : ''
+  });
+
   const { seenNotifIds = [], notifLinks = {}, notifAccount } = await chrome.storage.local.get([
     'seenNotifIds',
     'notifLinks',
@@ -56,11 +68,6 @@ async function checkNewNotifications() {
   if (notifAccount !== account) {
     await chrome.storage.local.set({ seenNotifIds: [], notifAccount: account });
   }
-  if (notifications.some((item) => !Number.isInteger(item.notification_id))) {
-    throw new Error('Invalid notification ID in Nextcloud response.');
-  }
-  const activeIds = new Set(notifications.map((item) => item.notification_id));
-
   for (const item of notifications) {
     if (seenSet.has(item.notification_id)) continue;
 

@@ -7,7 +7,7 @@ A prototype browser extension for saving selected text, images, and links to Nex
 - **Connect:** Sign in to your Nextcloud server using Login Flow v2.
 - **Save web content:** Right-click selected text, images, or links to save them in `Web Captures`. Text is saved as a Markdown clip.
 - **Quick-share:** Drop or select a file to upload it and create a read-only public link. The extension attempts to copy the link to your clipboard.
-- **Notifications:** Check for Nextcloud notifications every two minutes and open them from browser notifications.
+- **Notifications:** Check for Nextcloud notifications every two minutes, show their count on the toolbar badge, and open them from browser notifications.
 
 ## Screenshots
 
@@ -34,6 +34,7 @@ Quick-share a file:
 Files are saved in the `Web Captures` folder. This is an early prototype; browser compatibility and some protected or cross-origin assets may require further work.
 
 While connected, the extension checks for Nextcloud notifications every two minutes and displays new ones as browser notifications.
+The toolbar badge shows the number of active Nextcloud notifications, up to `999+`, and disappears when there are none. It updates on each successful poll; if polling fails, the last count remains visible. Dismissing a browser notification does not mark it read in Nextcloud.
 
 Nextcloud connections require HTTPS, except for loopback addresses used for local development. If an asset cannot be read from its page, the extension opens a tab to request access to the relevant origin and retry. Some sites may still prevent access to protected assets.
 

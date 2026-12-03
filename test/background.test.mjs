@@ -20,7 +20,10 @@ async function setup() {
   };
   globalThis.__notificationTestClient = {
     getAuth: async () => state.auth,
-    fetchNotifications: async () => state.notifications,
+    fetchNotifications: async () => {
+      if (state.fetchError) throw new Error('fetch failed');
+      return state.notifications;
+    },
     refreshCorsBypassRule: async () => { state.refreshed = true; },
     uploadToNextcloud: async (...args) => {
       if (state.uploadError) throw new Error('upload failed');
@@ -28,6 +31,10 @@ async function setup() {
     }
   };
   globalThis.chrome = {
+    action: {
+      setBadgeText: async ({ text }) => { state.badge = text; },
+      setBadgeBackgroundColor: async ({ color }) => { state.badgeColor = color; }
+    },
     runtime: {
       onInstalled: event('installed'),
       onStartup: event('startup'),
@@ -99,6 +106,7 @@ test('installs and restores the alarm without polling when disconnected', async 
   assert.equal(state.refreshed, true);
   assert.deepEqual(state.alarms, [{ name: 'poll-nc-notifications', periodInMinutes: 2 }]);
   assert.deepEqual(state.created, []);
+  assert.equal(state.badge, '');
 });
 
 test('deduplicates active notifications and opens and cleans up their links', async () => {
@@ -111,8 +119,10 @@ test('deduplicates active notifications and opens and cleans up their links', as
   await listeners.startup();
   await listeners.alarm({ name: 'poll-nc-notifications' });
   assert.equal(state.created.length, 205);
+  assert.equal(state.badge, '205');
   assert.equal(state.storage.seenNotifIds.length, 205);
   await listeners.clicked('nc-notif-1');
+  assert.equal(state.badge, '205');
   assert.deepEqual(state.opened, [{ url: 'https://cloud.example/item/1' }]);
   assert.deepEqual(state.cleared, ['nc-notif-1']);
   await listeners.closed('nc-notif-1');
@@ -120,6 +130,50 @@ test('deduplicates active notifications and opens and cleans up their links', as
   state.notifications = state.notifications.slice(1);
   await listeners.alarm({ name: 'poll-nc-notifications' });
   assert.equal(state.storage.seenNotifIds.length, 204);
+  assert.equal(state.badge, '204');
+});
+
+test('updates and clears the badge from active notifications and preserves it on fetch errors', async () => {
+  const { listeners, state } = await setup();
+  state.notifications = [
+    { notification_id: 1, subject: 'First' },
+    { notification_id: 2, subject: 'Second' }
+  ];
+  await listeners.startup();
+  assert.equal(state.badge, '2');
+  assert.equal(state.badgeColor, '#0082c9');
+
+  state.fetchError = true;
+  const originalError = console.error;
+  const errors = [];
+  console.error = (...args) => errors.push(args);
+  try {
+    await listeners.alarm({ name: 'poll-nc-notifications' });
+  } finally {
+    console.error = originalError;
+  }
+  assert.equal(errors.length, 1);
+  assert.equal(state.badge, '2');
+
+  state.fetchError = false;
+  state.notifications = [];
+  await listeners.alarm({ name: 'poll-nc-notifications' });
+  assert.equal(state.badge, '');
+
+  state.notifications = [{ notification_id: 3, subject: 'Third' }];
+  await listeners.alarm({ name: 'poll-nc-notifications' });
+  state.auth = null;
+  await listeners.alarm({ name: 'poll-nc-notifications' });
+  assert.equal(state.badge, '');
+});
+
+test('caps the badge at 999+ for large notification counts', async () => {
+  const { listeners, state } = await setup();
+  state.notifications = Array.from({ length: 1000 }, (_, i) => ({ notification_id: i }));
+  state.storage.notifAccount = JSON.stringify([state.auth.server, state.auth.loginName]);
+  state.storage.seenNotifIds = state.notifications.map((item) => item.notification_id);
+  await listeners.startup();
+  assert.equal(state.badge, '999+');
 });
 
 test('retries failed notifications and does not reuse seen IDs across accounts', async () => {
@@ -135,6 +189,7 @@ test('retries failed notifications and does not reuse seen IDs across accounts',
     console.error = originalError;
   }
   assert.equal(errors.length, 1);
+  assert.equal(state.badge, '1');
   assert.deepEqual(state.storage.seenNotifIds, []);
   state.createError = false;
   await listeners.alarm({ name: 'poll-nc-notifications' });
